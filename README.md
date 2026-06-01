@@ -1,12 +1,16 @@
-Group 8 – Code Submission
+# EPIC-KITCHENS-100 Action Recognition Pipeline
 
-This repository contains the full code used for our EPIC-KITCHENS-100 action recognition project, including data preprocessing, training, evaluation, and Codabench submission generation.
-The project is built on top of MMAction2 and implements separate verb and noun classification models using the X3D-S architecture, later combined into action predictions.
+This repository contains the code used for our EPIC-KITCHENS-100 action recognition project, including data preprocessing, training, evaluation, and Codabench submission generation.
 
-Due to dataset size and copyright restrictions, video data and MMAction2 source code are not included. Instructions to reproduce the results are provided below.
+The project is built on top of **MMAction2** and implements separate **verb** and **noun** classification models using the **X3D-S** architecture. The verb and noun predictions are later combined into action predictions.
 
-1. Repository Structure
+Due to dataset size and copyright restrictions, the EPIC-KITCHENS video data and MMAction2 source code are **not included** in this repository. Reproduction instructions are provided below.
 
+---
+
+## Repository Structure
+
+```text
 R&D_Project/
 │
 ├── configs/                     # Training configurations (MMAction2 style)
@@ -15,7 +19,7 @@ R&D_Project/
 │   └── x3d_s_epic_rgb_nouns_clips_balanced.py
 │
 ├── src/
-│   └── epic_segment_dataset.py  # Custom datasets & segment-aware sampler
+│   └── epic_segment_dataset.py  # Custom datasets and segment-aware sampler
 │
 ├── tools/
 │   ├── video_cut_pipeline/      # Scripts to slice raw EPIC videos into clips
@@ -23,211 +27,240 @@ R&D_Project/
 │   └── make_codabench_submission_dual_segment.py
 │
 ├── epic-kitchens-data/
-│   └── annotations/             # CSVs & text annotations (included)
+│   └── annotations/             # CSV and text annotations
 │
-├── logs/                         # Training logs (for reference)
+├── logs/                        # Training logs for reference
 │
-├── mmaction2/                    # (EMPTY / NOT INCLUDED – see note below)
+├── mmaction2/                   # Empty / not included; see setup notes
 │
 ├── requirements.txt
 └── README.md
+```
 
-2. External Dependencies (Not Included)
-2.1 MMAction2 (Required)
+---
+
+## External Dependencies
+
+### MMAction2
 
 This project depends on MMAction2, but the framework itself is not included due to size and complexity.
 
-You must install MMAction2 separately:
+Install MMAction2 separately:
 
+```bash
 git clone https://github.com/open-mmlab/mmaction2.git
 cd mmaction2
 pip install -v -e .
+```
 
-The project expects mmaction2 to be available in PYTHONPATH.
+The project expects `mmaction2` to be available in `PYTHONPATH`.
 
-2.2 EPIC-KITCHENS-100 Videos (Required, Not Included)
+### EPIC-KITCHENS-100 Videos
 
 The following folders are empty by design and must be populated by the user:
 
+```text
 epic-kitchens-data/
 ├── epic-videos_clips_640x360/
 └── videos_640x360/
+```
 
+Raw videos are extremely large and the EPIC-KITCHENS dataset is copyrighted. For this reason, videos are not included in this repository.
 
-Because Raw videos are extremely large (dozens of GB) and the EPIC-KITCHENS dataset is copyrighted.
-
-You can download the data directly from EPIC-KITCHENS:
+The dataset can be downloaded from the official EPIC-KITCHENS website:
 
 https://epic-kitchens.github.io/
 
-We were given a reduced resolution version for this project.
+For this project, we used a reduced-resolution version of the dataset.
 
-3. Data Preparation Pipeline
-Step 1 — Download Raw Videos
+---
 
-    Download the official EPIC-KITCHENS-100 videos (tar archives) and extract them into:
+## Data Preparation Pipeline
 
-    epic-kitchens-data/videos_640x360/
+### Step 1 — Download Raw Videos
 
-Step 2 — Slice Videos into Clips
+Download the EPIC-KITCHENS-100 videos and extract them into:
 
-    Training uses pre-sliced clips, not full videos.
+```text
+epic-kitchens-data/videos_640x360/
+```
 
-    To generate clips, run the scripts inside:
+### Step 2 — Slice Videos into Clips
 
-    tools/video_cut_pipeline/
+Training uses pre-sliced action clips rather than full videos.
 
+To generate clips, run the scripts inside:
+
+```text
+tools/video_cut_pipeline/
+```
 
 This pipeline:
 
-    Reads EPIC annotation CSVs
+* Reads EPIC annotation CSV files
+* Extracts temporal action segments
+* Writes short RGB clips to:
 
-    Extracts temporal segments
+```text
+epic-kitchens-data/epic-videos_clips_640x360/
+```
 
-    Writes short RGB clips to:
+This step is required before training.
 
-    epic-kitchens-data/epic-videos_clips_640x360/
+---
 
+## Custom Dataset and Sampling
 
-⚠️ This step is mandatory before training.
+The custom dataset logic is implemented in:
 
-4. Custom Dataset & Sampling
+```text
 src/epic_segment_dataset.py
+```
 
-    This file implements:
+This file implements:
 
-    EpicClipVerbDataset
-
-    EpicClipNounDataset
-
-    EpicSegmentVideoDataset
-
-    SegmentSampleFrames (custom segment-aware sampler)
+* `EpicClipVerbDataset`
+* `EpicClipNounDataset`
+* `EpicSegmentVideoDataset`
+* `SegmentSampleFrames`
 
 Key features:
 
-    Converts EPIC’s 1-based inclusive frame indices → 0-based
+* Converts EPIC’s 1-based inclusive frame indices to 0-based indices
+* Ensures sampling happens inside the annotated action segment
+* Prevents Decord from sampling frames outside the action window
+* Supports both training and inference workflows
 
-    Ensures sampling happens inside the action segment
+---
 
-    Prevents Decord from sampling frames outside the annotated action window
-
-    This file must be present for both training and inference.
-
-5. Model Architecture
+## Model Architecture
 
 We train two independent X3D-S models:
 
-Backbone
+* One model for verb classification
+* One model for noun classification
 
-    X3D-S (efficient 3D CNN)
+### Backbone
 
-    Temporal kernel learns motion implicitly
+The models use the **X3D-S** backbone, an efficient 3D convolutional neural network for video action recognition.
 
-Parameters:
+Relevant scaling parameters include:
 
-    gamma_w – width scaling
+* `gamma_w` — width scaling
+* `gamma_b` — bottleneck expansion
+* `gamma_d` — depth scaling
 
-    gamma_b – bottleneck expansion
+### Classification Heads
 
-    gamma_d – depth scaling
+The classification heads use:
 
-Classification Heads
+* Global spatio-temporal average pooling
+* Fully connected classification layer
+* Separate output spaces for:
 
-    Separate heads for verbs (97 classes) and nouns (300 classes)
+  * 97 verb classes
+  * 300 noun classes
 
-    Global spatio-temporal average pooling
+### Action Prediction
 
-    Fully connected layer (MLP head)
+Actions are not trained directly. Instead, at inference time:
 
-    Action Prediction
+1. Verb logits are produced by the verb model.
+2. Noun logits are produced by the noun model.
+3. Action correctness is evaluated as correct only when both the predicted verb and noun are correct.
 
-    Actions are not trained directly.
-    At inference time:
+---
 
-    Verb and noun logits are produced separately
-
-    Action correctness = both verb & noun correct
-
-6. Training
+## Training
 
 All training is driven by MMAction2 config files in:
 
+```text
 configs/
+```
 
+Example command for verb training:
 
-Example (verbs):
-
+```bash
 python mmaction2/tools/train.py \
   configs/x3d_s_epic_rgb_verbs_clips.py
+```
 
+Example command for noun training:
 
-Example (nouns):
-
+```bash
 python mmaction2/tools/train.py \
   configs/x3d_s_epic_rgb_nouns_clips_unweighted.py
+```
 
-Balanced Training (Optional Experiment)
+### Balanced Noun Training
 
-    Implemented via:
+An optional balanced-training experiment is included using:
 
-        ClassBalancedDataset
+* `ClassBalancedDataset`
+* Inverse-frequency class weights
 
-        Inverse-frequency class weights
+Config file:
 
-    Config:
+```text
+configs/x3d_s_epic_rgb_nouns_clips_balanced.py
+```
 
-        x3d_s_epic_rgb_nouns_clips_balanced.py
+---
 
-7. Evaluation
+## Evaluation
 
-    Verb / Noun / Action Accuracy
+To compute verb, noun, and action accuracy on validation clips:
 
-    To compute action accuracy (verb + noun) on validation clips:
+```bash
+python tools/eval_action_acc_clips.py \
+  <verb_config> <verb_ckpt> \
+  <noun_config> <noun_ckpt> \
+  --csv epic-kitchens-data/annotations/train_clips_all_kept_only_clean_val.csv
+```
 
-    python tools/eval_action_acc_clips.py \
-    <verb_config> <verb_ckpt> \
-    <noun_config> <noun_ckpt> \
-    --csv epic-kitchens-data/annotations/train_clips_all_kept_only_clean_val.csv
+The script reports:
 
+* Verb Top-1 accuracy
+* Noun Top-1 accuracy
+* Action Top-1 accuracy
 
-Outputs:
+---
 
-Verb Top-1 accuracy
+## Codabench Submission
 
-Noun Top-1 accuracy
+To generate the Codabench `submission.pt` file:
 
-Action Top-1 accuracy
+```bash
+python tools/make_codabench_submission_dual_segment.py \
+  <verb_config> <verb_ckpt> \
+  <noun_config> <noun_ckpt>
+```
 
-8. Codabench Submission
+The output format follows the Codabench requirements:
 
-    To generate the Codabench submission.pt file:
-
-    python tools/make_codabench_submission_dual_segment.py \
-    <verb_config> <verb_ckpt> \
-    <noun_config> <noun_ckpt>
-
-
-    The output format strictly follows Codabench requirements:
-
-    [
+```python
+[
     {
         "narration_id": str,
         "verb_output": torch.FloatTensor(97),
-        "noun_output": torch.FloatTensor(300)
+        "noun_output": torch.FloatTensor(300),
     },
     ...
-    ]
+]
+```
 
-9. Reproducibility Notes
+---
 
-Random seeds are fixed in configs where applicable
+## Reproducibility Notes
 
-Deterministic behavior is not guaranteed due to GPU operations
+* Random seeds are fixed in config files where applicable.
+* Fully deterministic behavior is not guaranteed due to GPU operations.
+* Exact results may vary depending on hardware, CUDA/cuDNN versions, and dependency versions.
+* Dataset files, video clips, model checkpoints, and large training outputs are excluded from this repository.
 
-Exact results may vary slightly depending on hardware
+---
 
-10. GenAI usage
+## GenAI Usage
 
-GenAI was generally used to produce and correct the code for this project.
-
+Generative AI tools were used to support code development, debugging, documentation, and refactoring during this project. All generated or assisted code was reviewed, tested, and adapted for the project requirements.
